@@ -1,5 +1,7 @@
 # Gmail → Gemini draft replies (local n8n)
 
+<a href="docs/workflow.png"><img src="docs/workflow.png" alt="The workflow in the n8n editor: Gmail Trigger → Classify sender → Skip? → Get thread → Build Gemini request → Gemini: write reply → Parse reply → Needs reply? → Create draft → Label AI-Drafted" width="600"></a>
+
 An n8n workflow, running on this PC at http://localhost:5678, that checks Gmail every 5 minutes while n8n is running. For each new email that needs a reply, it has Google Gemini write one and saves it as a **draft in the same thread**. Nothing is ever sent automatically: you review the draft and send it yourself.
 
 Every email the workflow has handled gets the Gmail label `AI-Drafted`, so it is processed only once.
