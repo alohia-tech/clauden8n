@@ -82,7 +82,7 @@ If **Gemini: write reply** fails with a 404, the model name in `GEMINI_MODEL` is
 ## Changing things
 
 - **Reply style**: edit `prompts/reply-system-prompt.md`, then run `deploy.ps1`.
-- **Model**: change `GEMINI_MODEL` in `.env`, then run `deploy.ps1`. The default `gemini-flash-latest` follows Google's current Flash model; AI Studio lists the models and free-tier limits for your key.
+- **Model**: change `GEMINI_MODEL` in `.env`, then run `deploy.ps1`. The default `gemini-flash-lite-latest` is the model least often overloaded on the free tier (`gemini-flash-latest` writes better replies but often returns 503 "high demand"); AI Studio lists the models and free-tier limits for your key.
 - **Which emails are checked**: edit the Gmail search in the Gmail Trigger node's `q` filter. It includes `newer_than:2d` so an old unread backlog is never processed; keep a limit like this.
 - **Edited in the n8n editor?** Run `.\scripts\pull.ps1`, review with `git diff`, then commit.
 

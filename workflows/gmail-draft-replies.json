@@ -100,7 +100,7 @@
       },
       "credentials": { "googlePalmApi": { "id": "__GEMINI_CRED_ID__", "name": "Google Gemini(PaLM) Api account" } },
       "retryOnFail": true,
-      "maxTries": 3,
+      "maxTries": 5,
       "waitBetweenTries": 5000
     },
     {
