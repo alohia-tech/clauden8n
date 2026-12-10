@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Create or update the workflow in n8n Cloud from workflows/gmail-draft-replies.json.
+  Create or update the workflow in n8n (N8N_BASE_URL in .env) from workflows/gmail-draft-replies.json.
 .PARAMETER Activate
   Also activate the workflow (start polling Gmail).
 .PARAMETER DryRun

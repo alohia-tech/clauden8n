@@ -1,6 +1,7 @@
 # Project notes for Claude Code
 
-n8n Cloud workflow that drafts Gmail replies with Claude. See README.md for setup.
+A local n8n workflow (http://localhost:5678) that drafts Gmail replies with Claude. See README.md for setup.
+n8n runs on the portable Node 24 in `%LOCALAPPDATA%\n8n-local`, started by `scripts\start-n8n.ps1`. Don't use the system Node 26: n8n's native modules don't build on it.
 
 ## Rules
 - `workflows/gmail-draft-replies.json` is the source of truth. Keep its `__PLACEHOLDERS__` (credential IDs, label ID, email, model, system prompt); never commit real IDs, API keys or the owner's email address.

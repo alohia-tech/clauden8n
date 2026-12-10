@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Download the live workflow from n8n Cloud into workflows/gmail-draft-replies.json,
+  Download the live workflow from n8n (N8N_BASE_URL in .env) into workflows/gmail-draft-replies.json,
   putting the placeholders back so no IDs or personal details are committed.
   Use it after editing the workflow in the n8n editor, then review with `git diff`.
 #>
