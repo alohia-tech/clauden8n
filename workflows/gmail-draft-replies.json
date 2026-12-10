@@ -1,5 +1,5 @@
 {
-  "name": "Gmail - Claude draft replies",
+  "name": "Gmail - Gemini draft replies",
   "nodes": [
     {
       "id": "b1f0c001-0000-4000-8000-000000000001",
@@ -11,7 +11,7 @@
         "pollTimes": { "item": [{ "mode": "everyX", "value": 5, "unit": "minutes" }] },
         "simple": false,
         "filters": {
-          "q": "in:inbox is:unread -label:AI-Drafted -category:promotions -category:social -category:updates -category:forums",
+          "q": "in:inbox is:unread newer_than:2d -label:AI-Drafted -category:promotions -category:social -category:updates -category:forums",
           "readStatus": "unread"
         },
         "options": {}
@@ -67,40 +67,38 @@
     },
     {
       "id": "b1f0c001-0000-4000-8000-000000000005",
-      "name": "Build Claude request",
+      "name": "Build Gemini request",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [880, 400],
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const SYSTEM_PROMPT = __SYSTEM_PROMPT_JSON__;\nconst MODEL = '__CLAUDE_MODEL__';\nconst email = $('Classify sender').item.json;\nconst msgs = Array.isArray($json.messages) ? $json.messages : [];\n\n// Earlier messages in the thread (snippets), oldest first, excluding the new one.\nconst history = msgs\n  .filter(x => x.id !== email.messageId)\n  .slice(-10)\n  .map(x => `- ${x.From || x.from?.text || 'unknown'}: ${x.snippet || ''}`)\n  .join('\\n');\n\nconst userText = [\n  history ? `Earlier messages in this thread (newest last):\\n${history}\\n` : '',\n  'Latest email to reply to:',\n  `From: ${email.fromName} <${email.fromAddr}>`,\n  `Date: ${email.date}`,\n  `Subject: ${email.subject}`,\n  '',\n  '<email_body>',\n  email.body,\n  '</email_body>'\n].join('\\n');\n\nreturn {\n  json: {\n    request: {\n      model: MODEL,\n      max_tokens: 16000,\n      fallbacks: 'default',\n      system: SYSTEM_PROMPT,\n      output_config: {\n        effort: 'medium',\n        format: {\n          type: 'json_schema',\n          schema: {\n            type: 'object',\n            properties: {\n              needs_reply: { type: 'boolean' },\n              reply_body: { type: 'string' }\n            },\n            required: ['needs_reply', 'reply_body'],\n            additionalProperties: false\n          }\n        }\n      },\n      messages: [{ role: 'user', content: userText }]\n    }\n  }\n};"
+        "jsCode": "const SYSTEM_PROMPT = __SYSTEM_PROMPT_JSON__;\nconst email = $('Classify sender').item.json;\nconst msgs = Array.isArray($json.messages) ? $json.messages : [];\n\n// Earlier messages in the thread (snippets), oldest first, excluding the new one.\nconst history = msgs\n  .filter(x => x.id !== email.messageId)\n  .slice(-10)\n  .map(x => `- ${x.From || x.from?.text || 'unknown'}: ${x.snippet || ''}`)\n  .join('\\n');\n\nconst userText = [\n  history ? `Earlier messages in this thread (newest last):\\n${history}\\n` : '',\n  'Latest email to reply to:',\n  `From: ${email.fromName} <${email.fromAddr}>`,\n  `Date: ${email.date}`,\n  `Subject: ${email.subject}`,\n  '',\n  '<email_body>',\n  email.body,\n  '</email_body>'\n].join('\\n');\n\nreturn {\n  json: {\n    request: {\n      systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },\n      contents: [{ role: 'user', parts: [{ text: userText }] }],\n      generationConfig: {\n        maxOutputTokens: 8192,\n        responseMimeType: 'application/json',\n        responseSchema: {\n          type: 'OBJECT',\n          properties: {\n            needs_reply: { type: 'BOOLEAN' },\n            reply_body: { type: 'STRING' }\n          },\n          required: ['needs_reply', 'reply_body'],\n          propertyOrdering: ['needs_reply', 'reply_body']\n        }\n      }\n    }\n  }\n};"
       }
     },
     {
       "id": "b1f0c001-0000-4000-8000-000000000006",
-      "name": "Claude: write reply",
+      "name": "Gemini: write reply",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [1100, 400],
       "parameters": {
         "method": "POST",
-        "url": "https://api.anthropic.com/v1/messages",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/__GEMINI_MODEL__:generateContent",
         "authentication": "predefinedCredentialType",
-        "nodeCredentialType": "anthropicApi",
+        "nodeCredentialType": "googlePalmApi",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            { "name": "anthropic-version", "value": "2026-10-21" },
-            { "name": "anthropic-beta", "value": "server-side-fallback-2026-07-01" },
             { "name": "content-type", "value": "application/json" }
           ]
         },
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify($json.request) }}",
-        "options": { "timeout": 300000 }
+        "options": { "timeout": 120000 }
       },
-      "credentials": { "anthropicApi": { "id": "__ANTHROPIC_CRED_ID__", "name": "Anthropic account" } },
+      "credentials": { "googlePalmApi": { "id": "__GEMINI_CRED_ID__", "name": "Google Gemini(PaLM) Api account" } },
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 5000
@@ -113,7 +111,7 @@
       "position": [1320, 400],
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const email = $('Classify sender').item.json;\nconst res = $json;\nlet needsReply = false;\nlet replyBody = '';\nlet note = '';\n\nif (res.stop_reason === 'refusal') {\n  note = 'model declined';\n} else {\n  const textBlock = (res.content || []).find(b => b.type === 'text');\n  try {\n    const parsed = JSON.parse(textBlock?.text || '');\n    needsReply = parsed.needs_reply === true && !!parsed.reply_body?.trim();\n    replyBody = parsed.reply_body || '';\n  } catch (e) {\n    note = 'could not parse model output';\n  }\n}\n\nconst subject = /^re:/i.test(email.subject) ? email.subject : `Re: ${email.subject}`;\nreturn { json: { ...email, needsReply, replyBody, replySubject: subject, note, model: res.model } };"
+        "jsCode": "const email = $('Classify sender').item.json;\nconst res = $json;\nlet needsReply = false;\nlet replyBody = '';\nlet note = '';\n\nconst cand = (res.candidates || [])[0];\nif (res.promptFeedback?.blockReason) {\n  note = `blocked: ${res.promptFeedback.blockReason}`;\n} else if (!cand || !['STOP', 'MAX_TOKENS'].includes(cand.finishReason)) {\n  note = `no usable answer (finishReason: ${cand?.finishReason || 'none'})`;\n} else {\n  // Skip any thought-summary parts; join the answer parts.\n  const text = (cand.content?.parts || []).filter(p => !p.thought && typeof p.text === 'string').map(p => p.text).join('');\n  try {\n    const parsed = JSON.parse(text);\n    needsReply = parsed.needs_reply === true && !!parsed.reply_body?.trim();\n    replyBody = parsed.reply_body || '';\n  } catch (e) {\n    note = 'could not parse model output';\n  }\n}\n\nconst subject = /^re:/i.test(email.subject) ? email.subject : `Re: ${email.subject}`;\nreturn { json: { ...email, needsReply, replyBody, replySubject: subject, note, model: res.modelVersion } };"
       }
     },
     {
@@ -181,9 +179,9 @@
         [{ "node": "Get thread", "type": "main", "index": 0 }]
       ]
     },
-    "Get thread": { "main": [[{ "node": "Build Claude request", "type": "main", "index": 0 }]] },
-    "Build Claude request": { "main": [[{ "node": "Claude: write reply", "type": "main", "index": 0 }]] },
-    "Claude: write reply": { "main": [[{ "node": "Parse reply", "type": "main", "index": 0 }]] },
+    "Get thread": { "main": [[{ "node": "Build Gemini request", "type": "main", "index": 0 }]] },
+    "Build Gemini request": { "main": [[{ "node": "Gemini: write reply", "type": "main", "index": 0 }]] },
+    "Gemini: write reply": { "main": [[{ "node": "Parse reply", "type": "main", "index": 0 }]] },
     "Parse reply": { "main": [[{ "node": "Needs reply?", "type": "main", "index": 0 }]] },
     "Needs reply?": {
       "main": [

@@ -12,7 +12,7 @@ function Read-DotEnv {
     foreach ($line in Get-Content $path -Encoding UTF8) {
         if ($line -match '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$') { $cfg[$Matches[1]] = $Matches[2] }
     }
-    $required = 'N8N_BASE_URL', 'N8N_API_KEY', 'N8N_GMAIL_CREDENTIAL_ID', 'N8N_ANTHROPIC_CREDENTIAL_ID', 'GMAIL_LABEL_ID', 'MY_EMAIL', 'CLAUDE_MODEL'
+    $required = 'N8N_BASE_URL', 'N8N_API_KEY', 'N8N_GMAIL_CREDENTIAL_ID', 'N8N_GEMINI_CREDENTIAL_ID', 'GMAIL_LABEL_ID', 'MY_EMAIL', 'GEMINI_MODEL'
     $missing = $required | Where-Object { -not $cfg[$_] }
     if ($missing) { throw "Missing values in .env: $($missing -join ', ')" }
     $cfg['N8N_BASE_URL'] = $cfg['N8N_BASE_URL'].TrimEnd('/')
@@ -29,10 +29,10 @@ function Get-Substitutions($cfg) {
     return [ordered]@{
         '__SYSTEM_PROMPT_JSON__'  = $jsonEscaped
         '__GMAIL_CRED_ID__'       = $cfg['N8N_GMAIL_CREDENTIAL_ID']
-        '__ANTHROPIC_CRED_ID__'   = $cfg['N8N_ANTHROPIC_CREDENTIAL_ID']
+        '__GEMINI_CRED_ID__'      = $cfg['N8N_GEMINI_CREDENTIAL_ID']
         '__AI_DRAFTED_LABEL_ID__' = $cfg['GMAIL_LABEL_ID']
         '__MY_EMAIL__'            = $cfg['MY_EMAIL']
-        '__CLAUDE_MODEL__'        = $cfg['CLAUDE_MODEL']
+        '__GEMINI_MODEL__'        = $cfg['GEMINI_MODEL']
     }
 }
 
