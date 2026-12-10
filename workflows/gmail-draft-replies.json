@@ -1,0 +1,197 @@
+{
+  "name": "Gmail - Claude draft replies",
+  "nodes": [
+    {
+      "id": "b1f0c001-0000-4000-8000-000000000001",
+      "name": "Gmail Trigger",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 300],
+      "parameters": {
+        "pollTimes": { "item": [{ "mode": "everyX", "value": 5, "unit": "minutes" }] },
+        "simple": false,
+        "filters": {
+          "q": "in:inbox is:unread -label:AI-Drafted -category:promotions -category:social -category:updates -category:forums",
+          "readStatus": "unread"
+        },
+        "options": {}
+      },
+      "credentials": { "gmailOAuth2": { "id": "__GMAIL_CRED_ID__", "name": "Gmail account" } }
+    },
+    {
+      "id": "b1f0c001-0000-4000-8000-000000000002",
+      "name": "Classify sender",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [220, 300],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const MY_EMAIL = '__MY_EMAIL__'.toLowerCase();\nconst m = $json;\nconst fromAddr = (m.from?.value?.[0]?.address || '').toLowerCase();\nconst fromName = m.from?.value?.[0]?.name || '';\nconst headers = JSON.stringify(m.headers || {}).toLowerCase();\n\nlet skip = false;\nlet reason = '';\nif (!fromAddr) { skip = true; reason = 'no sender'; }\nelse if (fromAddr === MY_EMAIL) { skip = true; reason = 'sent by me'; }\nelse if (/(^|[._-])(no-?reply|do-?not-?reply|notifications?|mailer-daemon|postmaster|bounce)/.test(fromAddr.split('@')[0])) { skip = true; reason = 'automated sender'; }\nelse if (headers.includes('list-unsubscribe') || headers.includes('list-id')) { skip = true; reason = 'mailing list'; }\nelse if (/auto-submitted\\W+auto-/.test(headers)) { skip = true; reason = 'auto-submitted'; }\n\nreturn {\n  json: {\n    messageId: m.id,\n    threadId: m.threadId,\n    fromAddr,\n    fromName,\n    subject: m.subject || '',\n    date: m.date || '',\n    body: (m.text || '').slice(0, 20000),\n    skip,\n    skipReason: reason\n  }\n};"
+      }
+    },
+    {
+      "id": "b1f0c001-0000-4000-8000-000000000003",
+      "name": "Skip?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [440, 300],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [
+            {
+              "id": "c0000000-0000-4000-8000-000000000001",
+              "leftValue": "={{ $json.skip }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b1f0c001-0000-4000-8000-000000000004",
+      "name": "Get thread",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [660, 400],
+      "parameters": {
+        "resource": "thread",
+        "operation": "get",
+        "threadId": "={{ $json.threadId }}",
+        "options": {}
+      },
+      "credentials": { "gmailOAuth2": { "id": "__GMAIL_CRED_ID__", "name": "Gmail account" } }
+    },
+    {
+      "id": "b1f0c001-0000-4000-8000-000000000005",
+      "name": "Build Claude request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [880, 400],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const SYSTEM_PROMPT = __SYSTEM_PROMPT_JSON__;\nconst MODEL = '__CLAUDE_MODEL__';\nconst email = $('Classify sender').item.json;\nconst msgs = Array.isArray($json.messages) ? $json.messages : [];\n\n// Earlier messages in the thread (snippets), oldest first, excluding the new one.\nconst history = msgs\n  .filter(x => x.id !== email.messageId)\n  .slice(-10)\n  .map(x => `- ${x.From || x.from?.text || 'unknown'}: ${x.snippet || ''}`)\n  .join('\\n');\n\nconst userText = [\n  history ? `Earlier messages in this thread (newest last):\\n${history}\\n` : '',\n  'Latest email to reply to:',\n  `From: ${email.fromName} <${email.fromAddr}>`,\n  `Date: ${email.date}`,\n  `Subject: ${email.subject}`,\n  '',\n  '<email_body>',\n  email.body,\n  '</email_body>'\n].join('\\n');\n\nreturn {\n  json: {\n    request: {\n      model: MODEL,\n      max_tokens: 16000,\n      fallbacks: 'default',\n      system: SYSTEM_PROMPT,\n      output_config: {\n        effort: 'medium',\n        format: {\n          type: 'json_schema',\n          schema: {\n            type: 'object',\n            properties: {\n              needs_reply: { type: 'boolean' },\n              reply_body: { type: 'string' }\n            },\n            required: ['needs_reply', 'reply_body'],\n            additionalProperties: false\n          }\n        }\n      },\n      messages: [{ role: 'user', content: userText }]\n    }\n  }\n};"
+      }
+    },
+    {
+      "id": "b1f0c001-0000-4000-8000-000000000006",
+      "name": "Claude: write reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1100, 400],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "anthropicApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "anthropic-version", "value": "2026-10-21" },
+            { "name": "anthropic-beta", "value": "server-side-fallback-2026-07-01" },
+            { "name": "content-type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": { "timeout": 300000 }
+      },
+      "credentials": { "anthropicApi": { "id": "__ANTHROPIC_CRED_ID__", "name": "Anthropic account" } },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "b1f0c001-0000-4000-8000-000000000007",
+      "name": "Parse reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1320, 400],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const email = $('Classify sender').item.json;\nconst res = $json;\nlet needsReply = false;\nlet replyBody = '';\nlet note = '';\n\nif (res.stop_reason === 'refusal') {\n  note = 'model declined';\n} else {\n  const textBlock = (res.content || []).find(b => b.type === 'text');\n  try {\n    const parsed = JSON.parse(textBlock?.text || '');\n    needsReply = parsed.needs_reply === true && !!parsed.reply_body?.trim();\n    replyBody = parsed.reply_body || '';\n  } catch (e) {\n    note = 'could not parse model output';\n  }\n}\n\nconst subject = /^re:/i.test(email.subject) ? email.subject : `Re: ${email.subject}`;\nreturn { json: { ...email, needsReply, replyBody, replySubject: subject, note, model: res.model } };"
+      }
+    },
+    {
+      "id": "b1f0c001-0000-4000-8000-000000000008",
+      "name": "Needs reply?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1540, 400],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [
+            {
+              "id": "c0000000-0000-4000-8000-000000000002",
+              "leftValue": "={{ $json.needsReply }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b1f0c001-0000-4000-8000-000000000009",
+      "name": "Create draft",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [1760, 320],
+      "parameters": {
+        "resource": "draft",
+        "operation": "create",
+        "subject": "={{ $json.replySubject }}",
+        "emailType": "text",
+        "message": "={{ $json.replyBody }}",
+        "options": {
+          "threadId": "={{ $json.threadId }}",
+          "sendTo": "={{ $json.fromAddr }}"
+        }
+      },
+      "credentials": { "gmailOAuth2": { "id": "__GMAIL_CRED_ID__", "name": "Gmail account" } }
+    },
+    {
+      "id": "b1f0c001-0000-4000-8000-000000000010",
+      "name": "Label AI-Drafted",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [1980, 300],
+      "parameters": {
+        "resource": "message",
+        "operation": "addLabels",
+        "messageId": "={{ $('Classify sender').item.json.messageId }}",
+        "labelIds": ["__AI_DRAFTED_LABEL_ID__"]
+      },
+      "credentials": { "gmailOAuth2": { "id": "__GMAIL_CRED_ID__", "name": "Gmail account" } }
+    }
+  ],
+  "connections": {
+    "Gmail Trigger": { "main": [[{ "node": "Classify sender", "type": "main", "index": 0 }]] },
+    "Classify sender": { "main": [[{ "node": "Skip?", "type": "main", "index": 0 }]] },
+    "Skip?": {
+      "main": [
+        [{ "node": "Label AI-Drafted", "type": "main", "index": 0 }],
+        [{ "node": "Get thread", "type": "main", "index": 0 }]
+      ]
+    },
+    "Get thread": { "main": [[{ "node": "Build Claude request", "type": "main", "index": 0 }]] },
+    "Build Claude request": { "main": [[{ "node": "Claude: write reply", "type": "main", "index": 0 }]] },
+    "Claude: write reply": { "main": [[{ "node": "Parse reply", "type": "main", "index": 0 }]] },
+    "Parse reply": { "main": [[{ "node": "Needs reply?", "type": "main", "index": 0 }]] },
+    "Needs reply?": {
+      "main": [
+        [{ "node": "Create draft", "type": "main", "index": 0 }],
+        [{ "node": "Label AI-Drafted", "type": "main", "index": 0 }]
+      ]
+    },
+    "Create draft": { "main": [[{ "node": "Label AI-Drafted", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" }
+}
