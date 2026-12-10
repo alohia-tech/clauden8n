@@ -42,7 +42,9 @@ function Invoke-N8n($cfg, [string]$Method, [string]$Path, [string]$Body) {
         Uri     = "$($cfg['N8N_BASE_URL'])/api/v1$Path"
         Headers = @{ 'X-N8N-API-KEY' = $cfg['N8N_API_KEY']; 'Accept' = 'application/json' }
     }
-    if ($Body) {
+    if ($Method -ne 'GET') {
+        # Always send JSON: an empty POST would otherwise go out as form data, which n8n rejects.
+        if (-not $Body) { $Body = '{}' }
         $params['ContentType'] = 'application/json; charset=utf-8'
         $params['Body'] = [Text.Encoding]::UTF8.GetBytes($Body)
     }
